@@ -431,6 +431,45 @@ const App: React.FC = () => {
     }
   };
 
+  const handlePartialPayment = async (customerId: string, amount: number, paymentDate: string) => {
+    try {
+      const pendingSales = sales
+        .filter(s => s.customerId === customerId && s.status === PaymentStatus.PENDING)
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+      let remaining = Number(amount.toFixed(2));
+      const customerName = pendingSales[0]?.customerName || customers.find(c => c.id === customerId)?.name || 'Cliente';
+
+      for (const sale of pendingSales) {
+        if (remaining <= 0.005) break;
+
+        if (remaining >= sale.value - 0.005) {
+          await updateSaleStatus(sale.id, PaymentStatus.PAID, paymentDate);
+          remaining = Number((remaining - sale.value).toFixed(2));
+        } else {
+          const newValue = Number((sale.value - remaining).toFixed(2));
+          await updateSale(sale.id, { ...sale, value: newValue });
+          await createSale({
+            customerId,
+            customerName,
+            quantity: 0,
+            value: remaining,
+            date: paymentDate,
+            paymentDate,
+            status: PaymentStatus.PAID,
+            description: `Pagamento parcial (${sale.description})`
+          });
+          remaining = 0;
+        }
+      }
+
+      await fetchData();
+    } catch (error) {
+      console.error('Error registering partial payment:', error);
+      alert('Erro ao registrar pagamento.');
+    }
+  };
+
   const renderScreen = () => {
     if (loading) {
       return (
@@ -476,6 +515,7 @@ const App: React.FC = () => {
             sales={clientSales}
             onBack={() => setScreen(AppScreen.CLIENT_LIST)}
             onPaymentRegistered={handlePaymentRegistered}
+            onPartialPayment={handlePartialPayment}
             onEditCustomer={(c) => { setEditingCustomer(c); setScreen(AppScreen.EDIT_CLIENT); }}
             onDeleteCustomer={handleDeleteCustomer}
             onEditSale={(s) => { setEditingSale(s); setScreen(AppScreen.EDIT_SALE); }}

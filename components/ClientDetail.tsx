@@ -3,7 +3,7 @@ import React, { useMemo } from 'react';
 import { Customer, Sale, PaymentStatus } from '../types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, MoreVertical, Phone, CreditCard, Edit, ShoppingBasket, BarChart3, Egg, Package, History, Info, CheckCircle2, AlertTriangle, Search, Filter } from 'lucide-react';
+import { ArrowLeft, MoreVertical, Phone, CreditCard, Edit, ShoppingBasket, BarChart3, Egg, Package, History, Info, CheckCircle2, AlertTriangle, Search, Filter, DollarSign } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Trash2 } from 'lucide-react';
@@ -15,6 +15,7 @@ interface ClientDetailProps {
   sales: Sale[];
   onBack: () => void;
   onPaymentRegistered: (saleId: string, paymentDate: string) => void;
+  onPartialPayment: (customerId: string, amount: number, paymentDate: string) => Promise<void> | void;
   onEditCustomer: (customer: Customer) => void;
   onDeleteCustomer: (id: string) => void;
   onEditSale: (sale: Sale) => void;
@@ -61,11 +62,118 @@ const PaymentDateDialog: React.FC<{
   );
 };
 
+const PartialPaymentDialog: React.FC<{
+  isOpen: boolean;
+  totalDebt: number;
+  onConfirm: (amount: number, date: string) => Promise<void> | void;
+  onCancel: () => void;
+}> = ({ isOpen, totalDebt, onConfirm, onCancel }) => {
+  const [amountStr, setAmountStr] = React.useState('');
+  const [date, setDate] = React.useState(new Date().toISOString().split('T')[0]);
+  const [submitting, setSubmitting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setAmountStr('');
+      setDate(new Date().toISOString().split('T')[0]);
+      setSubmitting(false);
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const parsedAmount = parseFloat(amountStr.replace(',', '.')) || 0;
+  const isValid = parsedAmount > 0 && parsedAmount <= totalDebt + 0.005;
+  const remaining = Math.max(0, totalDebt - parsedAmount);
+
+  const handleConfirm = async () => {
+    if (!isValid || submitting) return;
+    setSubmitting(true);
+    try {
+      await onConfirm(Math.min(parsedAmount, totalDebt), date);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in" onClick={onCancel} />
+      <Card className="relative w-full max-w-sm border-none shadow-2xl animate-in zoom-in-95 bg-card overflow-hidden">
+        <div className="h-1.5 w-full bg-emerald-500" />
+        <CardContent className="p-6 space-y-5">
+          <div className="space-y-1">
+            <h3 className="text-xl font-black tracking-tight">Registrar Pagamento</h3>
+            <p className="text-sm text-muted-foreground">
+              Dívida atual: <span className="font-bold text-destructive">R$ {totalDebt.toFixed(2)}</span>
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Valor Pago (R$)</label>
+              <button
+                type="button"
+                onClick={() => setAmountStr(totalDebt.toFixed(2))}
+                className="text-xs font-bold text-primary hover:underline"
+              >
+                Quitar tudo
+              </button>
+            </div>
+            <Input
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={totalDebt.toFixed(2)}
+              placeholder="0,00"
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              className="h-12 rounded-xl border-2 border-primary/20 focus:border-primary transition-all font-bold text-lg"
+              autoFocus
+            />
+            {parsedAmount > 0 && (
+              <p className={`text-xs font-semibold ${parsedAmount > totalDebt + 0.005 ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                {parsedAmount > totalDebt + 0.005
+                  ? `Valor maior que a dívida atual (R$ ${totalDebt.toFixed(2)})`
+                  : `Restante após pagamento: R$ ${remaining.toFixed(2)}`}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Data do Pagamento</label>
+            <Input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="h-12 rounded-xl border-2 border-primary/20 focus:border-primary transition-all font-bold"
+            />
+          </div>
+
+          <div className="flex gap-3 pt-2">
+            <Button variant="outline" className="flex-1 h-12 rounded-2xl font-bold" onClick={onCancel} disabled={submitting}>
+              Cancelar
+            </Button>
+            <Button
+              className="flex-1 h-12 rounded-2xl font-black uppercase tracking-widest text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={handleConfirm}
+              disabled={!isValid || submitting}
+            >
+              {submitting ? 'Salvando...' : 'Confirmar'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
 const ClientDetail: React.FC<ClientDetailProps> = ({
   customer,
   sales,
   onBack,
   onPaymentRegistered,
+  onPartialPayment,
   onEditCustomer,
   onDeleteCustomer,
   onEditSale,
@@ -78,6 +186,7 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
     isOpen: false,
     saleId: null
   });
+  const [partialPaymentOpen, setPartialPaymentOpen] = React.useState(false);
 
   const filteredSales = useMemo(() => {
     return sales.filter(s => {
@@ -174,7 +283,7 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
 
         {/* Global Debt Status */}
         <Card className={`border-none ${totalDebt > 0 ? 'bg-destructive/10' : 'bg-primary/10'} shadow-md`}>
-          <CardContent className="p-6">
+          <CardContent className="p-6 space-y-4">
             <div className="flex justify-between items-center">
               <div className="space-y-1">
                 <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Status Financeiro</p>
@@ -186,6 +295,15 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
                 {totalDebt > 0 ? <AlertTriangle className="h-6 w-6" /> : <CheckCircle2 className="h-6 w-6" />}
               </div>
             </div>
+            {totalDebt > 0 && (
+              <Button
+                className="w-full h-11 rounded-2xl font-black uppercase tracking-wider text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 active:scale-[0.98] transition-all"
+                onClick={() => setPartialPaymentOpen(true)}
+              >
+                <DollarSign className="mr-1.5 h-4 w-4" />
+                Registrar Pagamento
+              </Button>
+            )}
           </CardContent>
         </Card>
 
@@ -335,6 +453,15 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
               onPaymentRegistered(paymentDialog.saleId, date);
             }
             setPaymentDialog({ isOpen: false, saleId: null });
+          }}
+        />
+        <PartialPaymentDialog
+          isOpen={partialPaymentOpen}
+          totalDebt={totalDebt}
+          onCancel={() => setPartialPaymentOpen(false)}
+          onConfirm={async (amount, date) => {
+            await onPartialPayment(customer.id, amount, date);
+            setPartialPaymentOpen(false);
           }}
         />
       </main>
