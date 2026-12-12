@@ -20,6 +20,7 @@ interface ClientDetailProps {
   onDeleteCustomer: (id: string) => void;
   onEditSale: (sale: Sale) => void;
   onDeleteSale: (id: string) => void;
+  onDeleteMultipleSales?: (ids: string[]) => Promise<void> | void;
   onNewSale: (customerId: string) => void;
 }
 
@@ -178,6 +179,7 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
   onDeleteCustomer,
   onEditSale,
   onDeleteSale,
+  onDeleteMultipleSales,
   onNewSale
 }) => {
   const [searchTerm, setSearchTerm] = React.useState('');
@@ -187,6 +189,29 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
     saleId: null
   });
   const [partialPaymentOpen, setPartialPaymentOpen] = React.useState(false);
+  const [selectionMode, setSelectionMode] = React.useState(false);
+  const [selectedSaleIds, setSelectedSaleIds] = React.useState<string[]>([]);
+  const [deletingMultiple, setDeletingMultiple] = React.useState(false);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = React.useState(false);
+
+  const toggleSaleSelection = (id: string) => {
+    setSelectedSaleIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkDelete = async () => {
+    if (!onDeleteMultipleSales || selectedSaleIds.length === 0 || deletingMultiple) return;
+    setDeletingMultiple(true);
+    try {
+      await onDeleteMultipleSales(selectedSaleIds);
+      setSelectedSaleIds([]);
+      setSelectionMode(false);
+      setConfirmBulkDeleteOpen(false);
+    } finally {
+      setDeletingMultiple(false);
+    }
+  };
 
   const filteredSales = useMemo(() => {
     return sales.filter(s => {
@@ -352,7 +377,49 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
               <History className="h-4 w-4 text-primary" />
               <h3 className="text-lg font-black tracking-tight text-foreground">Histórico</h3>
             </div>
+            {filteredSales.length > 0 && onDeleteMultipleSales && (
+              <Button
+                variant={selectionMode ? 'secondary' : 'outline'}
+                size="sm"
+                className="h-8 rounded-xl text-xs font-bold"
+                onClick={() => {
+                  setSelectionMode(prev => !prev);
+                  setSelectedSaleIds([]);
+                }}
+              >
+                {selectionMode ? 'Cancelar' : 'Selecionar'}
+              </Button>
+            )}
           </div>
+
+          {selectionMode && (
+            <div className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-card border shadow-sm">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 rounded-xl text-xs font-bold"
+                onClick={() => {
+                  if (selectedSaleIds.length === filteredSales.length) {
+                    setSelectedSaleIds([]);
+                  } else {
+                    setSelectedSaleIds(filteredSales.map(s => s.id));
+                  }
+                }}
+              >
+                {selectedSaleIds.length === filteredSales.length ? 'Desmarcar todos' : 'Selecionar todos'}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="h-8 rounded-xl text-xs font-black uppercase tracking-wider"
+                disabled={selectedSaleIds.length === 0 || deletingMultiple}
+                onClick={() => setConfirmBulkDeleteOpen(true)}
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                {deletingMultiple ? 'Apagando...' : `Apagar (${selectedSaleIds.length})`}
+              </Button>
+            </div>
+          )}
 
           <div className="flex flex-col gap-3">
             <div className="relative group">
@@ -386,9 +453,24 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
 
           <div className="space-y-3">
             {filteredSales.length > 0 ? (
-              filteredSales.map(sale => (
-                <Card key={sale.id} className="group border shadow-sm bg-card hover:translate-x-1 transition-transform overflow-hidden">
-                  <div className="flex p-3 gap-4">
+              filteredSales.map(sale => {
+                const isSelected = selectedSaleIds.includes(sale.id);
+                return (
+                <Card
+                  key={sale.id}
+                  onClick={() => selectionMode && toggleSaleSelection(sale.id)}
+                  className={`group border shadow-sm bg-card transition-all overflow-hidden ${selectionMode ? 'cursor-pointer' : 'hover:translate-x-1'} ${isSelected ? 'ring-2 ring-primary bg-primary/5' : ''}`}
+                >
+                  <div className="flex p-3 gap-4 items-center">
+                    {selectionMode && (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSaleSelection(sale.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-5 w-5 rounded accent-primary flex-none cursor-pointer"
+                      />
+                    )}
                     <div className="flex flex-col items-center justify-center w-12 h-14 bg-accent/50 rounded-xl flex-none border">
                       <span className="text-[10px] font-black uppercase text-muted-foreground opacity-60">
                         {new Date(sale.date).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')}
@@ -436,7 +518,8 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
                     </div>
                   </div>
                 </Card>
-              ))
+                );
+              })
             ) : (
               <div className="py-12 text-center opacity-40">
                 <Package className="h-10 w-10 mx-auto mb-3" />
@@ -464,6 +547,43 @@ const ClientDetail: React.FC<ClientDetailProps> = ({
             setPartialPaymentOpen(false);
           }}
         />
+        {confirmBulkDeleteOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in"
+              onClick={() => !deletingMultiple && setConfirmBulkDeleteOpen(false)}
+            />
+            <Card className="relative w-full max-w-sm border-none shadow-2xl animate-in zoom-in-95 bg-card overflow-hidden">
+              <div className="h-1.5 w-full bg-destructive" />
+              <CardContent className="p-6 space-y-5">
+                <div className="space-y-2">
+                  <h3 className="text-xl font-black tracking-tight">Excluir Registros</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Tem certeza que deseja excluir <span className="font-bold text-foreground">{selectedSaleIds.length}</span> registro(s) selecionado(s)? Esta ação não pode ser desfeita.
+                  </p>
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    variant="outline"
+                    className="flex-1 h-12 rounded-2xl font-bold"
+                    onClick={() => setConfirmBulkDeleteOpen(false)}
+                    disabled={deletingMultiple}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="flex-1 h-12 rounded-2xl font-black uppercase tracking-widest text-xs"
+                    onClick={handleBulkDelete}
+                    disabled={deletingMultiple}
+                  >
+                    {deletingMultiple ? 'Excluindo...' : 'Excluir'}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
       </main>
     </div>
   );

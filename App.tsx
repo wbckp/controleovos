@@ -372,6 +372,18 @@ const App: React.FC = () => {
     confirmDeleteSale(id);
   };
 
+  const handleDeleteMultipleSales = async (ids: string[]) => {
+    try {
+      for (const id of ids) {
+        await deleteSale(id);
+      }
+      await fetchData();
+    } catch (error) {
+      console.error('Error deleting multiple sales:', error);
+      alert('Erro ao excluir registros selecionados.');
+    }
+  };
+
   const handleAddCustomer = async (newCustomer: Customer) => {
     try {
       const created = await createCustomer({
@@ -520,6 +532,7 @@ const App: React.FC = () => {
             onDeleteCustomer={handleDeleteCustomer}
             onEditSale={(s) => { setEditingSale(s); setScreen(AppScreen.EDIT_SALE); }}
             onDeleteSale={handleDeleteSale}
+            onDeleteMultipleSales={handleDeleteMultipleSales}
             onNewSale={(id) => { setPreSelectedCustomerId(id); setScreen(AppScreen.NEW_SALE); }}
           />
         );
